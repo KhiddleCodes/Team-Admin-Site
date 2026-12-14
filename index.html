@@ -2759,9 +2759,7 @@ async function deleteSharedFocus(id){
 // Refresh when returning to the tab; periodic polling works without Realtime publication changes.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshSharedFocus()});
 setInterval(()=>{if(profile?.supabaseUserId)refreshSharedFocus()},30000);
-</script><style id="hub-mfa-style">#hubMfaGate{position:fixed;inset:0;z-index:20000;background:#092e50ee;display:none;align-items:center;justify-content:center;padding:20px}#hubMfaGate.show{display:flex}#hubMfaCard{width:min(470px,100%);background:#fff;color:#1a3048;border-radius:14px;padding:30px;box-shadow:0 25px 80px #001b34aa}#hubMfaCard h2{font-size:23px;margin:0 0 8px}#hubMfaCard p{font-size:14px;line-height:1.5;color:#536a7e}#hubMfaCard input{width:100%;padding:12px;border:1px solid #cbd5df;border-radius:7px;margin:8px 0}#hubMfaCard button{padding:11px 14px;border:1px solid #cbd5df;border-radius:7px;background:#092e50;color:white;cursor:pointer;margin:5px 5px 0 0}#hubMfaCard button.secondary{background:white;color:#092e50}#hubMfaQR{display:block;width:180px;max-width:100%;margin:15px auto}#hubMfaError{color:#b42332;min-height:20px;font-size:13px}#hubMfaGate[aria-hidden="true"]{display:none!important}</style>
-<div id="hubMfaGate" role="dialog" aria-modal="true" aria-labelledby="hubMfaTitle" aria-hidden="true"><div id="hubMfaCard"><h2 id="hubMfaTitle">Secure your account</h2><p id="hubMfaInfo">Authenticator verification is required to access the Team Management Hub.</p><div id="hubMfaEnrollment" hidden><img id="hubMfaQR" alt="Authenticator enrollment QR code"><p>Scan the QR code in Google Authenticator or Microsoft Authenticator, then enter the six-digit code.</p><p id="hubMfaSecret" style="overflow-wrap:anywhere"></p></div><label for="hubMfaCode">Verification code</label><input id="hubMfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code"><div id="hubMfaError" role="alert"></div><button type="button" id="hubMfaVerify">Verify and continue</button><button type="button" id="hubMfaLogout" class="secondary">Sign out</button></div></div>
-<script id="hub-supabase-auth-bridge">
+</script><script id="hub-supabase-auth-bridge">
 (function(){
 'use strict';
 const client=window.supabase?.createClient(window.HUB_SUPABASE_URL,window.HUB_SUPABASE_PUBLISHABLE_KEY);
@@ -2769,48 +2767,6 @@ if(!client){console.error('Supabase library unavailable');document.documentEleme
 window.hubSupabaseClient=client;
 const $id=id=>document.getElementById(id);
 let active=false;
-let mfaPendingUser=null,mfaFactorId=null,mfaChallengeId=null,mfaBusy=false;
-const mfaEl=id=>document.getElementById(id);
-function mfaShow(show){mfaEl('hubMfaGate').classList.toggle('show',show);mfaEl('hubMfaGate').setAttribute('aria-hidden',String(!show));if(show){$id('appShell').classList.add('locked');$id('authScreen').style.display='none';}}
-async function mfaGate(user){
- mfaPendingUser=user;mfaEl('hubMfaError').textContent='';mfaEl('hubMfaCode').value='';
- const {data:levels,error:levelError}=await client.auth.mfa.getAuthenticatorAssuranceLevel();
- if(levelError)throw levelError;
- if(levels?.currentLevel==='aal2'){mfaShow(false);await openForUser(user);return;}
- mfaShow(true);
- const {data:list,error:listError}=await client.auth.mfa.listFactors();
- if(listError)throw listError;
- const verified=(list?.totp||[]).find(f=>f.status==='verified');
- if(verified){
-  mfaFactorId=verified.id;mfaEl('hubMfaEnrollment').hidden=true;mfaEl('hubMfaTitle').textContent='Two-factor verification';
-  mfaEl('hubMfaInfo').textContent='Enter the six-digit code from your authenticator app.';
-  const {data:challenge,error}=await client.auth.mfa.challenge({factorId:mfaFactorId});
-  if(error)throw error;mfaChallengeId=challenge.id;
- }else{
-  mfaEl('hubMfaTitle').textContent='Set up two-factor authentication';
-  mfaEl('hubMfaInfo').textContent='Two-factor authentication is required for every account. Register an authenticator app to continue.';
-  const {data:enroll,error}=await client.auth.mfa.enroll({factorType:'totp',friendlyName:'Team Management Hub'});
-  if(error)throw error;mfaFactorId=enroll.id;mfaChallengeId=null;
-  mfaEl('hubMfaEnrollment').hidden=false;
-  mfaEl('hubMfaQR').src=enroll.totp.qr_code;
-  mfaEl('hubMfaSecret').textContent='Manual setup key: '+enroll.totp.secret;
- }
- mfaEl('hubMfaCode').focus();
-}
-mfaEl('hubMfaVerify').addEventListener('click',async()=>{
- if(mfaBusy)return;const code=mfaEl('hubMfaCode').value.trim();
- if(!/^\d{6}$/.test(code)){mfaEl('hubMfaError').textContent='Enter a valid six-digit code.';return;}
- mfaBusy=true;mfaEl('hubMfaVerify').disabled=true;mfaEl('hubMfaError').textContent='';
- try{
-  if(!mfaChallengeId){const {data,error}=await client.auth.mfa.challenge({factorId:mfaFactorId});if(error)throw error;mfaChallengeId=data.id;}
-  const {error}=await client.auth.mfa.verify({factorId:mfaFactorId,challengeId:mfaChallengeId,code});if(error)throw error;
-  const {data:level,error:levelError}=await client.auth.mfa.getAuthenticatorAssuranceLevel();if(levelError||level?.currentLevel!=='aal2')throw Error('Second-factor verification is not complete.');
-  mfaShow(false);await openForUser(mfaPendingUser);
- }catch(e){mfaEl('hubMfaError').textContent=e.message||'Verification failed.';mfaChallengeId=null;}
- finally{mfaBusy=false;mfaEl('hubMfaVerify').disabled=false;}
-});
-mfaEl('hubMfaLogout').addEventListener('click',async()=>{await client.auth.signOut();mfaShow(false);lock();});
-
 function renderLogin(){
   const fields=$id('authFields');if(!fields)return;
   fields.innerHTML='<label class="field">Email address<input name="email" type="email" autocomplete="username" placeholder="you@example.com" required></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>';
@@ -2867,14 +2823,14 @@ $id('authForm').addEventListener('submit',async function(e){
  try{
   const {data:result,error}=await client.auth.signInWithPassword({email,password});
   if(error)throw error;
-  await mfaGate(result.user);
+  await openForUser(result.user);
  }catch(ex){await client.auth.signOut();lock();$id('authError').textContent=ex.message||'Unable to sign in.';}
  finally{btn.disabled=false;btn.textContent='Sign in';}
 },true);
 // Override legacy auth UI and sign-out paths after the original scripts have initialized.
 showAuth=lock;
 const oldSignOut=signOut;
-signOut=function(){document.documentElement.classList.remove('hub-auth-booting','hub-restoring-session');client.auth.signOut().catch(console.error);mfaShow(false);oldSignOut();lock();};
+signOut=function(){document.documentElement.classList.remove('hub-auth-booting','hub-restoring-session');client.auth.signOut().catch(console.error);oldSignOut();lock();};
 // Keep both login and dashboard hidden until Supabase resolves the saved session.
 lock();
 const startupWatchdog=setTimeout(()=>{
@@ -2887,7 +2843,7 @@ const startupWatchdog=setTimeout(()=>{
 },12000);
 client.auth.getUser().then(async({data:result,error})=>{
  if(error||!result?.user){lock();return;}
- try{await mfaGate(result.user);}catch(ex){console.warn(ex.message);await client.auth.signOut();lock();$id('authError').textContent=ex.message;}
+ try{await openForUser(result.user);}catch(ex){console.warn(ex.message);await client.auth.signOut();lock();$id('authError').textContent=ex.message;}
 }).catch(ex=>{console.warn('Session check:',ex.message);lock();}).finally(()=>{
  clearTimeout(startupWatchdog);
  document.documentElement.classList.remove('hub-auth-booting','hub-restoring-session');
